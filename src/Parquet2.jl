@@ -17,7 +17,6 @@ using TableOperations: select, Select
 
 using Base: RefValue
 
-using LazyArrays: BroadcastArray, BroadcastVector
 using SentinelArrays: ChainedVector
 
 using Transducers: R_, inner, halve

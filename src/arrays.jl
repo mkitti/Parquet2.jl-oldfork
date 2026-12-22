@@ -1,5 +1,36 @@
 
 """
+    MappedVector(f, v)
+
+A lazy elementwise map: `MappedVector(f, v)[i] == f(v[i])`, materializing nothing.
+
+This exists so that `DataAPI.refarray` can present a `PooledVector`'s references without
+allocating them.  It replaces `LazyArrays.BroadcastVector`, which was this package's only use
+of `LazyArrays` and which pulled `ArrayLayouts` and `SparseArrays` in behind it -- about
+0.75 s of package load time on every process that does `using Parquet2`, for one lazy map.
+"""
+struct MappedVector{𝒯,ℱ,𝒱<:AbstractVector} <: AbstractVector{𝒯}
+    f::ℱ
+    parent::𝒱
+end
+
+function MappedVector(f, v::AbstractVector)
+    𝒯 = Base.promote_op(f, eltype(v))
+    MappedVector{𝒯,typeof(f),typeof(v)}(f, v)
+end
+
+Base.size(v::MappedVector) = size(v.parent)
+
+Base.axes(v::MappedVector) = axes(v.parent)
+
+Base.IndexStyle(::Type{<:MappedVector}) = IndexLinear()
+
+Base.@propagate_inbounds function Base.getindex(v::MappedVector, i::Int)
+    @boundscheck checkbounds(v.parent, i)
+    v.f(@inbounds v.parent[i])
+end
+
+"""
     BitUnpackVector{𝒯}
 
 A vector type that unpacks underlying data into values of type `𝒯` when indexed.
@@ -108,7 +139,7 @@ Base.IndexStyle(::Type{<:PooledVector}) = IndexLinear()
 function DataAPI.refarray(v::PooledVector) 
     # we deliberately use UInt64 so that we never run out of integers
     k = UInt64(eltype(v) >: Missing)
-    BroadcastVector(1:length(v.refs)) do j
+    MappedVector(1:length(v.refs)) do j
         ismissing(v.refs[j]) ? k : UInt64(v.refs[j]+k+1)
     end
 end
