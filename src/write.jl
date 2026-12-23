@@ -415,7 +415,20 @@ function writedeflevels!(pw::PageWriter)
     pw.nbytes_def_levels = 0
     if pw.has_null
         m = maxdeflevel(pw)
-        pw.nbytes_def_levels += encodehybrid_bitpacked(pw.buffer, pw.null_mask, bitwidth(m))
+        w = bitwidth(m)
+        nm = pw.null_mask
+        # `has_null` is set from the column's *element type* (`eltype(v) >: Missing`),
+        # not from the data, so a column that admits `missing` but holds none still
+        # gets definition levels. Those levels are then constant, and the hybrid
+        # encoding expresses a constant sequence as one RLE run of a few bytes.
+        # Bit-packing it instead writes one bit per value: 8 KiB for a full
+        # 65536-row page, per column, plus the scan to pack it. Entirely-missing
+        # columns are constant too, and take the same path.
+        if !isempty(nm) && allequal(nm)
+            pw.nbytes_def_levels += encodehybrid_rle(pw.buffer, Int(first(nm)), length(nm), cld(w, 8))
+        else
+            pw.nbytes_def_levels += encodehybrid_bitpacked(pw.buffer, nm, w)
+        end
     else
         pw.nbytes_def_levels = 0
     end

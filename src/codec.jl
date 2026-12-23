@@ -326,22 +326,42 @@ function encodehybrid_bitpacked(io::IO, v::AbstractVector, w::Integer=bitwidth(m
 end
 
 """
-    encodehybrid_rle(io::IO, x::Integer, n::Integer; write_preface=false, additional_bytes=0)
+    encoderle1(io::IO, x::Integer, w::Integer=bytewidth(x))
 
-Run-length encode a sequence of `n` copies of `x` to `io`.
+Write the *value* of a single run-length-encoded run to `io` as `w` little-endian bytes.
+
+The parquet hybrid RLE/bit-packing scheme stores a run's value in `ceil(bit_width/8)`
+bytes, where `bit_width` is the width declared for the column, **not** the number of
+bits the value itself happens to need; see `HybridIterator`, which reads exactly
+`cld(width, 8)` bytes back. Pass `w` explicitly whenever a declared width is in play.
+"""
+function encoderle1(io::IO, x::Integer, w::Integer=bytewidth(x))
+    u = UInt64(x)
+    k = 0
+    for i ∈ 1:w
+        k += write(io, UInt8((u >> (8*(i-1))) & 0xff))
+    end
+    k
+end
+
+"""
+    encodehybrid_rle(io::IO, x::Integer, n::Integer, w::Integer=bytewidth(x); write_preface=false, additional_bytes=0)
+
+Run-length encode a sequence of `n` copies of `x` to `io`, the value occupying `w` bytes.
 
 If `write_preface` the `Int32` indicating the number of payload bytes will  be written, with `additional_bytes`
 additional payload bytes.
 
 **WARNING** This cannot be combined arbitrarily with `encodehybrid_bitpacked`, see that function's documentation.
 """
-function encodehybrid_rle(io::IO, x::Integer, n::Integer; write_preface::Bool=true, additional_bytes::Integer=0)
-    nbytes = bytewidth(x) + additional_bytes
+function encodehybrid_rle(io::IO, x::Integer, n::Integer, w::Integer=bytewidth(x);
+                          write_preface::Bool=true, additional_bytes::Integer=0)
+    nbytes = w + additional_bytes
     h = leb128encode(UInt(n) << 1)
     k = 0
     write_preface && (k += write(io, UInt32(nbytes + length(h))))
     k += write(io, h)
-    k += encoderle1(io, x)
+    k += encoderle1(io, x, w)
 end
 
 """
